@@ -1,37 +1,30 @@
-from util.chunker import chunk_document
-from util.embedder_api import initialize_embedding_model
-from util.embedder_api import embed_chunks
-
+from util.vector_store import create_vector_store
+import os
 
 if __name__ == "__main__":
-    test_file = "data/HTTP-Status-Codes-Cheat-Sheet.pdf"
-    print(f"===== OpenAI API를 사용한 '{test_file}' 파일 임베딩 테스트 시작 =====")
     
-    document_chunks = chunk_document(test_file)
+    DB_SAVE_PATH = "chroma_db"
 
-    if document_chunks:
-        print(f"\n[1/3] 문서가 성공적으로 {len(document_chunks)}개의 청크로 분할되었습니다.")
+    # --- 테스트를 위해 먼저 기존 DB 폴더를 삭제하고 시작 ---
+    if os.path.exists(DB_SAVE_PATH):
+        print("===== 테스트 환경 초기화: 기존 DB를 삭제 =====")
+        import shutil
+        shutil.rmtree(DB_SAVE_PATH)
+    
+    print("\n" + "="*30 + "\n")
 
-        try:
-            print("\n[2/3] OpenAI 임베딩 모델을 초기화합니다...")
-            embedding_model = initialize_embedding_model()
-            print("-> 모델 초기화 완료!")
+    # --- 1차 테스트: DB 최초 생성 ---
+    print("pdf 파일로 DB를 '생성'합니다.")
+    files_batch_1 = ["data/HTTP-Status-Codes-Cheat-Sheet.pdf"]
+    create_vector_store(files_batch_1, DB_SAVE_PATH)
+    
+    print(f"\n-> '{DB_SAVE_PATH}' 폴더가 생성되었습니다.")
+    
+    print("\n" + "="*30 + "\n")
+    
+    # --- 2차 테스트: DB 업데이트 ---
+    print("docx 파일을 기존 DB에 '업데이트(추가)'합니다.")
+    files_batch_2 = ["data/Metric queries.docx"] 
+    create_vector_store(files_batch_2, DB_SAVE_PATH) 
 
-            print("\n[3/3] OpenAI API를 호출하여 청크를 벡터로 변환합니다...")
-            vector_embeddings = embed_chunks(document_chunks, embedding_model)
-            print("-> 벡터 변환 완료!")
-
-            print("\n--- 결과 요약 ---")
-            print(f"총 {len(vector_embeddings)}개의 벡터가 생성되었습니다.")
-            
-            if vector_embeddings:
-                print(f"각 벡터의 차원(크기): {len(vector_embeddings[0])}")
-                print(f"첫 번째 벡터의 일부: {vector_embeddings[0][:5]}...")
-
-        except ValueError as e:
-            print(f"오류 발생: {e}")
-        
-    else:
-        print(f"'{test_file}'에서 텍스트를 추출하지 못했습니다.")
-        
-    print("\n===== 테스트 완료 =====")
+    print("\n===== 모든 테스트 작업 완료 =====")
