@@ -1,14 +1,18 @@
 # db_agent.db_manager.py
 
+import os
+from dotenv import load_dotenv
 import psycopg2
 from psycopg2 import sql
 
+load_dotenv()
+
 DB_SETTINGS = {
-    "dbname": "log_agent_db",
-    "user": "log_agent_user",
-    "password": "logpass",
-    "host": "localhost",
-    "port": "5432"
+    "dbname": os.getenv("DB_NAME"),
+    "user": os.getenv("DB_USER"),
+    "password": os.getenv("DB_PASSWORD"),
+    "host": os.getenv("DB_HOST", "localhost"),
+    "port": os.getenv("DB_PORT", "5432")
 }
 # ----------------------------------------------------
 
