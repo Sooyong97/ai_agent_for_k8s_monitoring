@@ -1,4 +1,4 @@
-# chunker.py
+# util.chunker.py
 
 from util.parser import parse_document
 
