@@ -1,30 +1,24 @@
-from util.vector_store import create_vector_store
-import os
+from db_agent.db_manager import create_service_table
+from db_agent.db_manager import insert_sample_data
+from db_agent.db_manager import get_service_type
+
 
 if __name__ == "__main__":
+    print("===== RDBMS 테이블 초기화 및 테스트 시작 =====")
     
-    DB_SAVE_PATH = "chroma_db"
-
-    # --- 테스트를 위해 먼저 기존 DB 폴더를 삭제하고 시작 ---
-    if os.path.exists(DB_SAVE_PATH):
-        print("===== 테스트 환경 초기화: 기존 DB를 삭제 =====")
-        import shutil
-        shutil.rmtree(DB_SAVE_PATH)
+    # 1. 테이블 생성
+    create_service_table()
     
-    print("\n" + "="*30 + "\n")
-
-    # --- 1차 테스트: DB 최초 생성 ---
-    print("pdf 파일로 DB를 '생성'합니다.")
-    files_batch_1 = ["data/HTTP-Status-Codes-Cheat-Sheet.pdf"]
-    create_vector_store(files_batch_1, DB_SAVE_PATH)
+    # 2. 샘플 데이터 삽입
+    insert_sample_data()
     
-    print(f"\n-> '{DB_SAVE_PATH}' 폴더가 생성되었습니다.")
+    # 3. 데이터 조회 테스트
+    test_ip = '192.168.1.20'
+    service = get_service_type(test_ip)
+    print(f"\n[조회 테스트] IP: {test_ip} -> Service Type: {service}")
     
-    print("\n" + "="*30 + "\n")
+    test_ip_fail = '1.1.1.1'
+    service_fail = get_service_type(test_ip_fail)
+    print(f"[조회 테스트] IP: {test_ip_fail} -> Service Type: {service_fail}")
     
-    # --- 2차 테스트: DB 업데이트 ---
-    print("docx 파일을 기존 DB에 '업데이트(추가)'합니다.")
-    files_batch_2 = ["data/Metric queries.docx"] 
-    create_vector_store(files_batch_2, DB_SAVE_PATH) 
-
-    print("\n===== 모든 테스트 작업 완료 =====")
+    print("\n===== RDBMS 테스트 완료 =====")
