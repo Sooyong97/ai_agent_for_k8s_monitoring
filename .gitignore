@@ -1,6 +1,5 @@
 .venv
 .env
-data/
-util/__pycache__
 db_agent/__pycache__
-chroma_db/
+util/__pycache__
+source_documents
