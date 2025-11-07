@@ -1,6 +1,6 @@
 # util.chunker.py
 
-from util.parser import parse_document
+from util.document_parser import parse_document
 
 # 텍스트 분할
 from langchain_text_splitters import RecursiveCharacterTextSplitter

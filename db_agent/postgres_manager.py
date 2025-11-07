@@ -1,4 +1,4 @@
-# db_agent.db_manager.py
+# db_agent/db_manager.py
 
 import os
 from dotenv import load_dotenv
