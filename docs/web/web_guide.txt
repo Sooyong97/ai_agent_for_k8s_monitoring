@@ -1,1 +1,0 @@
-Web 서버 500 Internal Server Error는 서버 내부 로직 문제입니다. 애플리케이션 로그를 확인하세요.
