@@ -1,0 +1,3 @@
+Symptom: Database connection errors (Connection Timeout, Auth failed) from 'db_server' type pods (e.g., 'postgres-db' job).
+Cause: 1. K8s NetworkPolicy is blocking traffic. 2. DB pod is down or restarting (CrashLoopBackOff). 3. DB address or credentials in ConfigMap/Secret are incorrect.
+Solution: Check NetworkPolicy. Check pod logs. Verify K8s secret values.

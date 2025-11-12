@@ -4,3 +4,4 @@ db_agent/__pycache__
 util/__pycache__
 source_documents
 .DS_Store
+vector_stores/
