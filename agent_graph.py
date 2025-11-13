@@ -1,0 +1,213 @@
+import sys
+import os
+import json
+import asyncio
+from dotenv import load_dotenv
+from typing import TypedDict, Optional, List
+
+from langgraph.graph import StateGraph, END
+from langchain_chroma import Chroma
+from langchain_openai import OpenAIEmbeddings, ChatOpenAI
+from langchain_core.prompts import ChatPromptTemplate
+from langchain_core.output_parsers import StrOutputParser
+from langchain_core.documents import Document
+
+# 로컬 모듈 임포트
+from db_agent.postgres_manager import get_service_type
+
+# --- 1. 튜닝 파라미터 ---
+RAG_SEARCH_DOC_COUNT = 3
+LLM_TEMPERATURE = 0.2
+RAG_FETCH_K = 10 
+
+# --- 2. LLM 및 Retriever 전역 설정 ---
+load_dotenv()
+llm = ChatOpenAI(model="gpt-4o-mini", temperature=LLM_TEMPERATURE)
+embedding_model = OpenAIEmbeddings(model="text-embedding-3-small")
+output_parser = StrOutputParser()
+
+# --- 3. LangGraph 상태 정의 ---
+class GraphState(TypedDict):
+    data_payload: str
+    service_type: Optional[str]
+    db_directory: Optional[str]
+    search_query: Optional[str]
+    documents: Optional[List[Document]]
+    final_answer: Optional[str]
+    error_message: Optional[str]
+
+# --- 4. LangGraph 노드(함수) 정의 ---
+
+async def determine_service_type(state: GraphState) -> GraphState:
+    """N.1 RDBMS를 비동기로 조회하여 service_type과 DB 경로를 결정합니다."""
+    data_payload = state['data_payload']
+    
+    identifier_key = "unknown"
+    try:
+        data_json = json.loads(data_payload)
+        
+        if data_json.get("metrics"):
+            for metric in data_json["metrics"]:
+                if metric.get("job"):
+                    identifier_key = metric["job"]
+                    break 
+        
+        if identifier_key == "unknown" and data_json.get("logs"):
+            for log_entry in data_json["logs"]:
+                if log_entry.get("job"):
+                    identifier_key = log_entry["job"]
+                    break
+                if log_entry.get("stream", {}).get("job"):
+                    identifier_key = log_entry.get("stream").get("job")
+                    break
+        
+        if identifier_key == "unknown" and data_json.get("logs"):
+             for log_entry in data_json["logs"]:
+                if log_entry.get("namespace"):
+                    identifier_key = log_entry["namespace"]
+                    break
+                if log_entry.get("stream", {}).get("namespace"):
+                    identifier_key = log_entry.get("stream").get("namespace")
+                    break
+
+    except Exception as e:
+        print(f"-> 파싱 경고: {e}")
+    
+    # 동기 함수인 get_service_type을 비동기 이벤트 루프에서 차단하지 않도록 별도 스레드에서 실행
+    service_type = await asyncio.to_thread(get_service_type, identifier_key)
+    
+    if service_type is None:
+        return {
+            "error_message": f"오류: RDBMS에 식별자 없음. 식별자: '{identifier_key}'. run_db_setup.py 확인."
+        }
+    else:
+        return {
+            "service_type": service_type,
+            "db_directory": f"vector_stores/chroma_db_{service_type}"
+        }
+
+async def generate_search_query(state: GraphState) -> GraphState:
+    """N.2 LLM (1단계)을 비동기로 호출하여 RAG 검색어를 생성합니다."""
+    prompt_summarize = ChatPromptTemplate.from_template("""
+    당신은 쿠버네티스(K8s) 환경의 Prometheus, Loki 모니터링 전문가입니다.
+    주어진 [Problem Data]와 [Service Type]을 바탕으로,
+    Vector DB에서 해결책을 찾기 위한 핵심 검색어(Search Query) 1줄을 생성해주세요.
+    검색어는 증상과 서비스 타입을 포함해야 합니다. (예: api_server high cpu usage, K8s pod crashloopbackoff)
+    [Service Type]
+    {service_type}
+    [Problem Data]
+    {data}
+    """)
+    chain_summarize = prompt_summarize | llm | output_parser
+    
+    query = await chain_summarize.ainvoke({
+        "data": state['data_payload'], 
+        "service_type": state['service_type']
+    })
+    return {"search_query": query}
+
+async def retrieve_documents(state: GraphState) -> GraphState:
+    """N.3 Vector DB(Chroma)에서 문서를 비동기로 검색(MMR)합니다."""
+    db_directory = state['db_directory']
+    if not os.path.exists(db_directory):
+        return {"documents": []}
+
+    db = Chroma(persist_directory=db_directory, embedding_function=embedding_model)
+    retriever = db.as_retriever(
+        search_type="mmr",
+        search_kwargs={"k": RAG_SEARCH_DOC_COUNT, "fetch_k": RAG_FETCH_K}
+    )
+    
+    documents = await retriever.ainvoke(state['search_query'])
+    return {"documents": documents}
+
+async def generate_rag_answer(state: GraphState) -> GraphState:
+    """N.4 LLM (2단계 - RAG)을 비동기로 호출하여 최종 답변을 생성합니다."""
+    prompt_rag = ChatPromptTemplate.from_template("""
+    당신은 '쿠버네티스(K8s) 환경 장애 대응 전문가'입니다.
+    주어진 [Problem Data]를 분석하고, [Knowledge Base]를 참고하여 문제의 원인과 해결 방안을 상세히 답변해주세요.
+    * [Knowledge Base]의 내용이 [Problem Data]의 문제를 **직접적으로 설명**한다면, 그 내용을 바탕으로 답변하세요.
+    * [Knowledge Bsse]의 내용이 [Problem Data]와 **부분적으로 연관**된다면, 해당 자료를 **참고**하되, 당신의 전문 지식을 함께 활용하여 더 완전한 답변을 생성하세요.
+    [Knowledge Base]
+    {context}
+    [Problem Data]
+    {question}
+    """)
+    chain_rag = prompt_rag | llm | output_parser
+    
+    answer = await chain_rag.ainvoke({
+        "context": state['documents'],
+        "question": state['data_payload']
+    })
+    return {"final_answer": answer}
+
+async def generate_fallback_answer(state: GraphState) -> GraphState:
+    """N.5 LLM (2단계 - 폴백)을 비동기로 호출하여 최종 답변을 생성합니다."""
+    
+    prompt_fallback = ChatPromptTemplate.from_template("""
+    당신은 '쿠버네티스(K8s) 환경 장애 대응 전문가'입니다.
+    주어진 [Problem Data] (Prometheus metric 또는 Loki log)를 분석해주세요.
+    내부 지식베이스에 관련 자료가 없습니다. (참고: RDBMS에 등록되지 않은 서비스일 수 있습니다.)
+    당신의 일반 K8s SRE 지식을 총동원하여 문제의 원인과 해결 방안을 상세히 답변해주세요.
+    [Problem Data]
+    {question}
+    """)
+    chain_fallback = prompt_fallback | llm | output_parser
+    
+    answer = await chain_fallback.ainvoke({"question": state['data_payload']})
+    return {"final_answer": answer}
+
+# --- 5. LangGraph 엣지(Edge) 정의 (라우터) ---
+
+def decide_service_type_path(state: GraphState) -> str:
+    """RDBMS 조회 결과에 따라 RAG 또는 폴백으로 분기."""
+    if state.get("error_message"):
+        return "go_to_fallback"
+    else:
+        return "go_to_rag_pipeline"
+
+def decide_rag_path(state: GraphState) -> str:
+    """문서 검색 결과에 따라 RAG 또는 폴백 노드를 결정합니다."""
+    if state.get("documents"):
+        return "generate_rag_answer"
+    else:
+        return "generate_fallback_answer"
+
+# --- 6. 그래프 구성 및 컴파일 ---
+workflow = StateGraph(GraphState)
+
+# 노드 추가
+workflow.add_node("determine_service_type", determine_service_type)
+workflow.add_node("generate_search_query", generate_search_query)
+workflow.add_node("retrieve_documents", retrieve_documents)
+workflow.add_node("generate_rag_answer", generate_rag_answer)
+workflow.add_node("generate_fallback_answer", generate_fallback_answer)
+
+# 진입점 설정
+workflow.set_entry_point("determine_service_type")
+
+# 엣지 연결 (수정: RDBMS 실패 시 폴백으로)
+workflow.add_conditional_edges(
+    "determine_service_type",
+    decide_service_type_path,
+    {
+        "go_to_rag_pipeline": "generate_search_query",
+        "go_to_fallback": "generate_fallback_answer"
+    }
+)
+workflow.add_edge("generate_search_query", "retrieve_documents")
+workflow.add_conditional_edges(
+    "retrieve_documents",
+    decide_rag_path,
+    {
+        "generate_rag_answer": "generate_rag_answer",
+        "generate_fallback_answer": "generate_fallback_answer"
+    }
+)
+
+# 종료점 설정
+workflow.add_edge("generate_rag_answer", END)
+workflow.add_edge("generate_fallback_answer", END)
+
+# 그래프 컴파일
+app = workflow.compile()
