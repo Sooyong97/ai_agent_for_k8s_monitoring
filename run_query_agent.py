@@ -39,8 +39,8 @@ class GraphState(TypedDict):
 # --- 4. LangGraph 노드(함수) 정의 ---
 
 def determine_service_type(state: GraphState) -> GraphState:
-    """[노드 1] RDBMS를 조회하여 service_type과 DB 경로를 결정합니다."""
-    print("--- [노드 1] 서비스 타입 조회 ---")
+    """N.1 RDBMS를 조회하여 service_type과 DB 경로를 결정합니다."""
+    print("--- N.1 서비스 타입 조회 ---")
     data_payload = state['data_payload']
     
     identifier_key = "unknown"
@@ -52,22 +52,27 @@ def determine_service_type(state: GraphState) -> GraphState:
             for metric in data_json["metrics"]:
                 if metric.get("job"):
                     identifier_key = metric["job"]
-                    break # 찾았으면 중단
+                    break 
         
-        # 2순위: (metrics에서 못 찾았을 경우) 'logs' 리스트를 순회하며 'job' 찾기
+        # 2순위: (metrics에서 못 찾았을 경우) 'logs' 리스트 순회
         if identifier_key == "unknown" and data_json.get("logs"):
             for log_entry in data_json["logs"]:
                 if log_entry.get("job"):
                     identifier_key = log_entry["job"]
-                    break # 찾았으면 중단
+                    break
+                if log_entry.get("stream", {}).get("job"):
+                    identifier_key = log_entry.get("stream").get("job")
+                    break
         
-        # 3순위: (job을 못 찾았을 경우) 'logs' 리스트를 순회하며 'namespace' 찾기
+        # 3순위: (job을 못 찾았을 경우) 'logs' 리스트에서 'namespace' 찾기
         if identifier_key == "unknown" and data_json.get("logs"):
              for log_entry in data_json["logs"]:
                 if log_entry.get("namespace"):
                     identifier_key = log_entry["namespace"]
-                    break # 찾았으면 중단
-        # --- (파싱 로직 끝) ---
+                    break
+                if log_entry.get("stream", {}).get("namespace"):
+                    identifier_key = log_entry.get("stream").get("namespace")
+                    break
 
     except Exception as e:
         print(f"-> 파싱 경고: {e}")
@@ -78,6 +83,7 @@ def determine_service_type(state: GraphState) -> GraphState:
     if service_type is None:
         print(f"-> RDBMS 조회 실패.")
         return {
+            # (수정) 에러 메시지를 기록하지만, 이 상태가 폴백으로 라우팅됨
             "error_message": f"오류: RDBMS에 식별자 없음. 식별자: '{identifier_key}'. run_db_setup.py 확인."
         }
     else:
@@ -88,8 +94,8 @@ def determine_service_type(state: GraphState) -> GraphState:
         }
 
 def generate_search_query(state: GraphState) -> GraphState:
-    """[노드 2] LLM (1단계)을 호출하여 RAG 검색어를 생성합니다."""
-    print("--- [노드 2] 검색어 생성 ---")
+    """N.2 LLM (1단계)을 호출하여 RAG 검색어를 생성합니다."""
+    print("--- N.2 검색어 생성 ---")
     prompt_summarize = ChatPromptTemplate.from_template("""
     당신은 쿠버네티스(K8s) 환경의 Prometheus, Loki 모니터링 전문가입니다.
     주어진 [Problem Data]와 [Service Type]을 바탕으로,
@@ -110,8 +116,8 @@ def generate_search_query(state: GraphState) -> GraphState:
     return {"search_query": query}
 
 def retrieve_documents(state: GraphState) -> GraphState:
-    """[노드 3] Vector DB(Chroma)에서 문서를 검색(MMR)합니다."""
-    print("--- [노드 3] 문서 검색 ---")
+    """N.3 Vector DB(Chroma)에서 문서를 검색(MMR)합니다."""
+    print("--- N.3 문서 검색 ---")
     db_directory = state['db_directory']
     if not os.path.exists(db_directory):
         print(f"-> 오류: DB 경로 없음. {db_directory}")
@@ -128,8 +134,8 @@ def retrieve_documents(state: GraphState) -> GraphState:
     return {"documents": documents}
 
 def generate_rag_answer(state: GraphState) -> GraphState:
-    """[노드 4] LLM (2단계 - RAG)을 호출하여 최종 답변을 생성합니다."""
-    print("--- [노드 4] RAG 답변 생성 ---")
+    """N.4 LLM (2단계 - RAG)을 호출하여 최종 답변을 생성합니다."""
+    print("--- N.4 RAG 답변 생성 ---")
     prompt_rag = ChatPromptTemplate.from_template("""
     당신은 '쿠버네티스(K8s) 환경 장애 대응 전문가'입니다.
     주어진 [Problem Data]를 분석하고, [Knowledge Base]를 참고하여 문제의 원인과 해결 방안을 상세히 답변해주세요.
@@ -149,12 +155,17 @@ def generate_rag_answer(state: GraphState) -> GraphState:
     return {"final_answer": answer}
 
 def generate_fallback_answer(state: GraphState) -> GraphState:
-    """[노드 5] LLM (2단계 - 폴백)을 호출하여 최종 답변을 생성합니다."""
-    print("--- [노드 5] 폴백 답변 생성 ---")
+    """N.5 LLM (2단계 - 폴백)을 호출하여 최종 답변을 생성합니다."""
+    print("--- N.5 폴백 답변 생성 ---")
+    
+    # (수정) RDBMS 조회 실패 시, state['error_message']가 있을 수 있음
+    if state.get("error_message"):
+        print(f"-> RDBMS 조회 실패로 폴백. ({state['error_message']})")
+    
     prompt_fallback = ChatPromptTemplate.from_template("""
     당신은 '쿠버네티스(K8s) 환경 장애 대응 전문가'입니다.
     주어진 [Problem Data] (Prometheus metric 또는 Loki log)를 분석해주세요.
-    내부 지식베이스에 관련 자료가 없습니다.
+    내부 지식베이스에 관련 자료가 없습니다. (참고: RDBMS에 등록되지 않은 서비스일 수 있습니다.)
     당신의 일반 K8s SRE 지식을 총동원하여 문제의 원인과 해결 방안을 상세히 답변해주세요.
     [Problem Data]
     {question}
@@ -164,19 +175,19 @@ def generate_fallback_answer(state: GraphState) -> GraphState:
     answer = chain_fallback.invoke({"question": state['data_payload']})
     return {"final_answer": answer}
 
-def handle_error(state: GraphState) -> GraphState:
-    """[노드 6] RDBMS 조회 실패 시 에러 메시지를 반환합니다."""
-    print("--- [노드 6] RDBMS 조회 실패 ---")
-    return {"final_answer": state['error_message']}
+# --- (삭제) 'handle_error' 노드(함수) 삭제 ---
+# def handle_error(state: GraphState) -> GraphState: ...
 
 # --- 5. LangGraph 엣지(Edge) 정의 (라우터) ---
 
 def decide_service_type_path(state: GraphState) -> str:
-    """RDBMS 조회 결과에 따라 다음 노드를 결정합니다."""
+    """(수정) RDBMS 조회 결과에 따라 RAG 또는 폴백으로 분기."""
     if state.get("error_message"):
-        return "handle_error"
+        print(f"-> RDBMS 조회 실패. 폴백으로 이동.")
+        return "go_to_fallback" # RAG 건너뛰기
     else:
-        return "generate_search_query"
+        print(f"-> RDBMS 조회 성공. RAG 파이프라인으로 이동.")
+        return "go_to_rag_pipeline"
 
 def decide_rag_path(state: GraphState) -> str:
     """문서 검색 결과에 따라 RAG 또는 폴백 노드를 결정합니다."""
@@ -188,24 +199,24 @@ def decide_rag_path(state: GraphState) -> str:
 # --- 6. 그래프 구성 및 컴파일 ---
 workflow = StateGraph(GraphState)
 
-# 노드 추가
+# 노드 추가 (수정: handle_error 제거)
 workflow.add_node("determine_service_type", determine_service_type)
 workflow.add_node("generate_search_query", generate_search_query)
 workflow.add_node("retrieve_documents", retrieve_documents)
 workflow.add_node("generate_rag_answer", generate_rag_answer)
 workflow.add_node("generate_fallback_answer", generate_fallback_answer)
-workflow.add_node("handle_error", handle_error)
+# workflow.add_node("handle_error", handle_error) # (삭제)
 
 # 진입점 설정
 workflow.set_entry_point("determine_service_type")
 
-# 엣지 연결
+# 엣지 연결 (수정: RDBMS 실패 시 폴백으로)
 workflow.add_conditional_edges(
     "determine_service_type",
     decide_service_type_path,
     {
-        "generate_search_query": "generate_search_query",
-        "handle_error": "handle_error"
+        "go_to_rag_pipeline": "generate_search_query", # RAG 경로
+        "go_to_fallback": "generate_fallback_answer"  # 폴백 경로
     }
 )
 workflow.add_edge("generate_search_query", "retrieve_documents")
@@ -218,19 +229,19 @@ workflow.add_conditional_edges(
     }
 )
 
-# 종료점 설정
+# 종료점 설정 (수정: handle_error 제거)
 workflow.add_edge("generate_rag_answer", END)
 workflow.add_edge("generate_fallback_answer", END)
-workflow.add_edge("handle_error", END)
+# workflow.add_edge("handle_error", END) # (삭제)
 
 # 그래프 컴파일
 app = workflow.compile()
 
-# --- 7. 실행 ---
+# --- 7. 실행 (수정: 테스트 3 추가) ---
 if __name__ == "__main__":
     
     # --- 테스트 1: RAG 성공 (Loki 로그 예시) ---
-    print("===== 테스트 1 (RAG) =====")
+    print("===== 테스트 1 (RAG 성공) =====")
     loki_log_data = """
     {
       "logs": [
@@ -243,7 +254,6 @@ if __name__ == "__main__":
     """
     
     try:
-        # LangGraph 실행: 'inputs'는 GraphState의 'data_payload' 키에 매핑됨
         final_state = app.invoke({"data_payload": loki_log_data})
         print("\n\n" + "="*30)
         print("--- 테스트 1 결과 ---")
@@ -254,8 +264,8 @@ if __name__ == "__main__":
 
     print("\n\n")
 
-    # --- 테스트 2: 폴백 (K8s와 관련 있지만 DB에는 없는 질문) ---
-    print("===== 테스트 2 (폴백) =====")
+    # --- 테스트 2: RAG (부분 일치) ---
+    print("===== 테스트 2 (부분 일치 RAG) =====")
     crashloop_loki_data = """
     {
       "logs": [
@@ -271,6 +281,37 @@ if __name__ == "__main__":
         final_state = app.invoke({"data_payload": crashloop_loki_data})
         print("\n\n" + "="*30)
         print("--- 테스트 2 결과 ---")
+        print(final_state['final_answer'])
+        print("="*30)
+    except Exception as e:
+        print(f"오류: {e}")
+
+    print("\n\n")
+
+    # --- (신규) 테스트 3: RAG 실패 (폴백 - RDBMS 조회 실패) ---
+    print("===== 테스트 3 (폴백 - RDBMS 조회 실패) =====")
+    
+    web_error_on_db_server = """
+    {
+      "logs": [
+        {
+          "stream": {
+            "job": "unknown-service", 
+            "namespace": "default"
+          },
+          "values": [
+            [ "1736000000000000", "level=error msg=\\"502 Bad Gateway from nginx\\"" ]
+          ]
+        }
+      ]
+    }
+    """
+    
+    try:
+        # 'unknown-service'는 RDBMS에 없음 (폴백 유도)
+        final_state = app.invoke({"data_payload": web_error_on_db_server})
+        print("\n\n" + "="*30)
+        print("--- 테스트 3 결과 ---")
         print(final_state['final_answer'])
         print("="*30)
     except Exception as e:
