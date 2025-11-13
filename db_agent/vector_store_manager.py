@@ -1,3 +1,9 @@
+# vector_store_manager.py
+
+# To use pysqlite3 instead of the built-in sqlite3
+__import__('pysqlite3')
+import sys
+sys.modules['sqlite3'] = sys.modules.pop('pysqlite3')
 import os
 import hashlib
 from util.text_chunker import chunk_document
