@@ -1,21 +1,32 @@
-from fastapi import FastAPI, HTTPException
-from pydantic import BaseModel, Field
-from typing import List, Optional, Any
+# main.py
 
-from agent_graph import app as agent_app
+import sys
+import os
+import traceback
+import httpx
+from dotenv import load_dotenv
+from typing import List, Optional, Any, Dict
+
+# --- FastAPI 및 Pydantic ---
+from fastapi import FastAPI, HTTPException, Request
+from pydantic import BaseModel, Field
+
+# --- LangGraph 및 LLM 체인 ---
+from agent_graph import app as agent_rag_app 
 from chat_llm import stateful_chain
 
 app = FastAPI(
     title="K8s 모니터링 분석 에이전트 API",
-    description="",
-    version="1.0.0"
+    description="최초 분석(/analyze) 및 지속 대화(/chat) 엔드포인트를 제공합니다.",
+    version="1.1.0"
 )
 
+# --- 환경변수 로드 ---
 load_dotenv()
-
 SPRING_BACKEND_URL = os.getenv("SPRING_BACKEND_URL", "http://127.0.0.1:8080/api/v1/alerts/report")
 
-# 입력 페이로드의 Log 구조
+# --- Pydantic 모델 정의 ---
+
 class LogEntry(BaseModel):
     timestamp: str
     namespace: Optional[str] = None
@@ -25,7 +36,6 @@ class LogEntry(BaseModel):
     stream: Optional[dict] = None
     values: Optional[list] = None
 
-# 입력 페이로드의 Metric 구조
 class MetricEntry(BaseModel):
     timestamp: Optional[str] = None
     metric_name: Optional[str] = None
@@ -41,13 +51,15 @@ class AnalysisPayload(BaseModel):
     logs: Optional[List[LogEntry]] = Field(default_factory=list)
     metrics: Optional[List[MetricEntry]] = Field(default_factory=list)
 
-# /analyze 엔드포인트의 Response Body
+# /analyze 엔드포인트의 Response Body (호출자에게 반환)
 class ReportStatus(BaseModel):
     status: str
     detail: str
     reported_to: str
 
-@app.post("/analyze", 
+# --- API 엔드포인트 1: /analyze ---
+
+@app.post("/analyze",
           response_model=ReportStatus,
           summary="[최초 분석] 로그/메트릭 분석 및 백엔드 리포트")
 async def analyze_payload(payload: AnalysisPayload, request: Request):
@@ -96,7 +108,7 @@ async def analyze_payload(payload: AnalysisPayload, request: Request):
         
         print(f"[Agent Report] 백엔드 전송 성공 (Status: {response.status_code})")
         return ReportStatus(
-            status="success", 
+            status="success",
             detail="Analysis result reported to backend.",
             reported_to=SPRING_BACKEND_URL
         )
@@ -107,22 +119,21 @@ async def analyze_payload(payload: AnalysisPayload, request: Request):
             detail=f"Agent analysis complete, but failed to report to backend: {http_err}"
         )
 
-
-# --- [엔드포인트 2: /chat] ---
+# --- API 엔드포인트 2: /chat (지속 대화) ---
 
 # Spring(AiAgentClient)이 보낼 Pydantic 모델
 class ChatRequest(BaseModel):
-    initial_context: str            # 이 방의 주제 (AI의 첫 분석 결과)
-    history: List[Dict[str, str]]   # 대화 내역 (예: [{"role": "user", "content": "..."}])
-    user_message: str               # 사용자의 새 메시지
+    initial_context: str
+    history: List[Dict[str, str]]
+    user_message: str
 
 # Spring(AiAgentClient)으로 보낼 Pydantic 모델
 class ChatResponse(BaseModel):
-    ai_answer: str                  # AI의 답변
+    ai_answer: str
 
-@app.post("/chat", 
+@app.post("/chat",
           response_model=ChatResponse,
-          summary="[지속 대화] 채팅방의 컨텍스트 기반 대화")
+          summary="채팅방의 컨텍스트 기반 대화")
 async def stateful_chat(request: ChatRequest):
     """
     Spring 백엔드로부터 '초기 컨텍스트'와 '대화 내역'을 받아,
@@ -142,3 +153,8 @@ async def stateful_chat(request: ChatRequest):
         print(f"[Agent Error] /chat 실패: {e}")
         traceback.print_exc()
         raise HTTPException(status_code=500, detail=f"LLM 체인 실행 중 오류: {e}")
+
+#루트 경로
+@app.get("/")
+def read_root():
+    return {"status": "K8s Analysis Agent is running", "reporting_to": SPRING_BACKEND_URL}
