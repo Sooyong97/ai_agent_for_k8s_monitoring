@@ -31,11 +31,30 @@ llm = ChatOpenAI(model="gpt-4o-mini", temperature=LLM_TEMPERATURE)
 embedding_model = OpenAIEmbeddings(model="text-embedding-3-small")
 output_parser = StrOutputParser()
 
-# --- 3. LangGraph 상태 정의 ---
+# --- 3. 메트릭 카테고리 매핑 ---
+METRIC_CATEGORY_MAP = {
+    "cpu_usage_percent": "CPU",
+    "memory_usage_percent": "Memory",
+    "disk_read_iops": "Disk I/O",
+    "disk_write_iops": "Disk I/O",
+    "disk_read_bytes": "Disk I/O",
+    "disk_write_bytes": "Disk I/O",
+    "net_rx_bytes": "Network",
+    "net_tx_bytes": "Network",
+    "net_rx_errors": "Network",
+    "net_tx_errors": "Network",
+    "net_dropped": "Network",
+    "context_switches": "System Errors",
+    "packet_drops": "System Errors",
+    "tcp_retransmits": "System Errors"
+}
+
+# --- 4. LangGraph 상태 정의 ---
 class GraphState(TypedDict):
     data_payload: str
     service_type: Optional[str]
     db_directory: Optional[str]
+    metric_category: Optional[str]  # CPU, Memory, Disk I/O, Network, System Errors
     search_query: Optional[str]
     documents: Optional[List[Document]]
     final_answer: Optional[str]
@@ -48,6 +67,8 @@ async def determine_service_type(state: GraphState) -> GraphState:
     data_payload = state['data_payload']
     
     identifier_key = "unknown"
+    metric_category = None
+    
     try:
         data_json = json.loads(data_payload)
         
@@ -57,9 +78,13 @@ async def determine_service_type(state: GraphState) -> GraphState:
                 metric_info = metric.get("metric", {})
                 if metric_info.get("job"):
                     identifier_key = metric_info["job"]
-                    break
                 if metric_info.get("namespace"):
                     identifier_key = metric_info["namespace"]
+                
+                # 메트릭 이름으로 카테고리 결정
+                metric_name = metric.get("metric_name")
+                if metric_name and metric_name in METRIC_CATEGORY_MAP:
+                    metric_category = METRIC_CATEGORY_MAP[metric_name]
                     break 
         
         if identifier_key == "unknown" and data_json.get("logs"):
@@ -91,10 +116,13 @@ async def determine_service_type(state: GraphState) -> GraphState:
             "error_message": f"오류: RDBMS에 식별자 없음. 식별자: '{identifier_key}'. run_db_setup.py 확인."
         }
     else:
-        return {
+        result = {
             "service_type": service_type,
             "db_directory": f"vector_stores/chroma_db_{service_type}"
         }
+        if metric_category:
+            result["metric_category"] = metric_category
+        return result
 
 async def generate_search_query(state: GraphState) -> GraphState:
     """N.2 LLM (1단계)을 비동기로 호출하여 RAG 검색어를 생성합니다."""
@@ -123,12 +151,29 @@ async def retrieve_documents(state: GraphState) -> GraphState:
         return {"documents": []}
 
     db = Chroma(persist_directory=db_directory, embedding_function=embedding_model)
-    retriever = db.as_retriever(
-        search_type="mmr",
-        search_kwargs={"k": RAG_SEARCH_DOC_COUNT, "fetch_k": RAG_FETCH_K}
-    )
+    
+    # 메트릭 카테고리가 있으면 필터링 적용
+    metric_category = state.get('metric_category')
+    if metric_category:
+        # ChromaDB에서 메타데이터 필터 사용
+        # LangChain ChromaDB retriever는 filter 파라미터 사용
+        retriever = db.as_retriever(
+            search_type="mmr",
+            search_kwargs={
+                "k": RAG_SEARCH_DOC_COUNT,
+                "fetch_k": RAG_FETCH_K,
+                "filter": {"category": metric_category}  # category 메타데이터로 필터링
+            }
+        )
+        print(f"-> 메트릭 카테고리 필터 적용: {metric_category}")
+    else:
+        retriever = db.as_retriever(
+            search_type="mmr",
+            search_kwargs={"k": RAG_SEARCH_DOC_COUNT, "fetch_k": RAG_FETCH_K}
+        )
     
     documents = await retriever.ainvoke(state['search_query'])
+    print(f"-> 검색된 문서 수: {len(documents)}개")
     return {"documents": documents}
 
 async def generate_rag_answer(state: GraphState) -> GraphState:
