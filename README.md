@@ -113,19 +113,37 @@ uvicorn main:app --reload --host 0.0.0.0 --port 8000
     }
   ],
   "metrics": [
-    { 
-      "metric_name": "...", 
-      "job": "...", 
-      "pod": "...", 
-      "value": 0.0
+    {
+      "metric": {
+        "container": "node-exporter",
+        "endpoint": "http-metrics",
+        "instance": "10.0.2.131:9100",
+        "job": "node-exporter",
+        "namespace": "monitoring",
+        "pod": "prometheus-prometheus-node-exporter-gfqfv",
+        "service": "prometheus-prometheus-node-exporter"
+      },
+      "value": [1763940574.735, "95.23"],
+      "metric_name": "cpu_usage_percent",
+      "anomaly_detected": true,
+      "severity": "CRITICAL",
+      "message": "CPU 사용률이 90%로 Critical 임계값(90.00%)을 초과했습니다.",
+      "detection_timestamp": 1763940574
     }
   ]
 }
 ```
 
+**지원되는 메트릭 타입:**
+- **CPU**: `cpu_usage_percent`
+- **Memory**: `memory_usage_percent`
+- **Disk I/O**: `disk_read_iops`, `disk_write_iops`, `disk_read_bytes`, `disk_write_bytes`
+- **Network**: `net_rx_bytes`, `net_tx_bytes`, `net_rx_errors`, `net_tx_errors`, `net_dropped`
+- **시스템 에러 지표**: `context_switches`, `packet_drops`, `tcp_retransmits`
+
 ### 6.2. 테스트
 ```json
-curl -X POST "[http://127.0.0.1:8000/analyze](http://127.0.0.1:8000/analyze)" \
+curl -X POST "http://127.0.0.1:8000/analyze" \
 -H "Content-Type: application/json" \
 -d '{
   "logs": [
@@ -138,13 +156,22 @@ curl -X POST "[http://127.0.0.1:8000/analyze](http://127.0.0.1:8000/analyze)" \
     }
   ],
   "metrics": [
-    { 
-      "timestamp": "2025-11-12 07:35:00", 
-      "metric_name": "http_requests_4xx", 
-      "job": "api-server", 
-      "pod": "api-server-7ddf", 
-      "value": 150, 
-      "unit": "count" 
+    {
+      "metric": {
+        "container": "node-exporter",
+        "endpoint": "http-metrics",
+        "instance": "10.0.2.131:9100",
+        "job": "node-exporter",
+        "namespace": "monitoring",
+        "pod": "prometheus-prometheus-node-exporter-gfqfv",
+        "service": "prometheus-prometheus-node-exporter"
+      },
+      "value": [1763940574.735, "95.23"],
+      "metric_name": "cpu_usage_percent",
+      "anomaly_detected": true,
+      "severity": "CRITICAL",
+      "message": "CPU 사용률이 95.23%로 Critical 임계값(90.00%)을 초과했습니다.",
+      "detection_timestamp": 1763940574
     }
   ]
 }'

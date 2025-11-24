@@ -1,3 +1,0 @@
-Symptom: 404 Not Found error in 'api-server' job logs, often with 'Endpoint ... does not exist'.
-Cause: This indicates the K8s Ingress or Service is routing traffic correctly, but the application inside the pod does not have a route defined for that specific URL path.
-Solution: Check the application's internal routing (e.g., Spring Boot @GetMapping, Express app.get()). Also, verify K8s Ingress path and Service port configuration.

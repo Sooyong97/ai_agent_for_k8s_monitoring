@@ -53,8 +53,13 @@ async def determine_service_type(state: GraphState) -> GraphState:
         
         if data_json.get("metrics"):
             for metric in data_json["metrics"]:
-                if metric.get("job"):
-                    identifier_key = metric["job"]
+                # 새로운 형식: metric.metric.job 또는 metric.metric.namespace
+                metric_info = metric.get("metric", {})
+                if metric_info.get("job"):
+                    identifier_key = metric_info["job"]
+                    break
+                if metric_info.get("namespace"):
+                    identifier_key = metric_info["namespace"]
                     break 
         
         if identifier_key == "unknown" and data_json.get("logs"):

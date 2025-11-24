@@ -1,3 +1,0 @@
-Symptom: 'web-server' (e.g., Nginx) returns 502 Bad Gateway.
-Cause: The web server (acting as a proxy) cannot connect to its upstream service, which is often the 'api-server'.
-Solution: Check if the 'api-server' pods are running and healthy. Verify the K8s Service name ('api-service') in the Nginx config is correct and its Endpoints are populated (`kubectl get endpoints api-service`).

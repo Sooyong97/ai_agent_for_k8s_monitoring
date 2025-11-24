@@ -1,3 +1,0 @@
-Symptom: 503 Service Unavailable for 'api-server'. This often means K8s readiness probe is failing, and the pod is 'Not Ready'.
-Cause: The pod might be in a CrashLoopBackOff state, or the application failed to start correctly.
-Solution: Use `kubectl describe pod <pod_name>` to check events. Use `kubectl logs <pod_name>` to see application startup errors.

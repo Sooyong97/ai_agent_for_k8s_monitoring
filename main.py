@@ -36,15 +36,23 @@ class LogEntry(BaseModel):
     stream: Optional[dict] = None
     values: Optional[list] = None
 
-class MetricEntry(BaseModel):
-    timestamp: Optional[str] = None
-    metric_name: Optional[str] = None
+class MetricInfo(BaseModel):
+    container: Optional[str] = None
+    endpoint: Optional[str] = None
     instance: Optional[str] = None
     job: Optional[str] = None
     namespace: Optional[str] = None
     pod: Optional[str] = None
-    value: Any
-    unit: Optional[str] = None
+    service: Optional[str] = None
+
+class MetricEntry(BaseModel):
+    metric: MetricInfo
+    value: List[Any]  # [timestamp, value_string]
+    metric_name: str
+    anomaly_detected: bool
+    severity: str  # "CRITICAL" or "WARNING"
+    message: str
+    detection_timestamp: int
 
 # /analyze 엔드포인트의 전체 Request Body
 class AnalysisPayload(BaseModel):

@@ -1,3 +1,0 @@
-Symptom: 'web-server' job logs show 500 Internal Server Error.
-Cause: This is almost always an application-level code bug or unhandled exception within the web server's logic.
-Solution: Check the application-specific logs (e.g., /var/log/app.log inside the pod) for stack traces or detailed error messages.

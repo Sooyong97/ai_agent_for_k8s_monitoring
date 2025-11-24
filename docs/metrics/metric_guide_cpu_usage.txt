@@ -1,0 +1,4 @@
+Symptom: CPU usage percentage (cpu_usage_percent) exceeds critical threshold (typically 90%) or warning threshold (typically 75%).
+Cause: High CPU usage can be caused by: 1. CPU-intensive application processes consuming excessive resources. 2. Too many concurrent requests overwhelming the pod. 3. Inefficient code or algorithms causing high CPU utilization. 4. Resource limits (CPU requests/limits) set too low in K8s deployment. 5. Node-level CPU contention when multiple pods compete for CPU resources.
+Solution: 1. Check pod CPU usage with `kubectl top pod <pod_name>`. 2. Review application logs for CPU-intensive operations. 3. Increase CPU requests/limits in deployment YAML if needed. 4. Scale horizontally by increasing replica count. 5. Profile the application to identify CPU bottlenecks. 6. Consider moving to nodes with more CPU capacity. 7. Check for runaway processes or infinite loops in application code.
+

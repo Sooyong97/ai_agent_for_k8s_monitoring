@@ -52,6 +52,7 @@ def insert_sample_data():
         ('web-server', 'web_server', 'Web/Nginx 서버 (Job/Pod label)'),
         ('postgres-db', 'db_server', 'PostgreSQL DB (Job/Pod label)'),
         ('node-exporter', 'node_exporter', 'Prometheus node exporter (Job)'),
+        ('monitoring', 'node_exporter', 'Monitoring namespace (Prometheus metrics)'),
         ('kube-system', 'kube_system', 'K8s system namespace (Namespace)')
     ]
     

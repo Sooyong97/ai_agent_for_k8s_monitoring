@@ -2,10 +2,11 @@ from db_agent.vector_store_manager import update_separate_vector_store
 import os # 샘플 파일 생성용.
 
 def create_sample_files():
-    """K8s 장애 대응 샘플 문서 5개 생성 (영문)."""
+    """K8s 장애 대응 샘플 문서 생성 (영문)."""
     os.makedirs("docs/api", exist_ok=True)
     os.makedirs("docs/web", exist_ok=True)
     os.makedirs("docs/db", exist_ok=True)
+    os.makedirs("docs/metrics", exist_ok=True)
     
     # API 서버 예시 1 (404)
     with open("docs/api/api_guide_404.txt", "w") as f:
@@ -37,7 +38,10 @@ def create_sample_files():
                 "Cause: 1. K8s NetworkPolicy is blocking traffic. 2. DB pod is down or restarting (CrashLoopBackOff). 3. DB address or credentials in ConfigMap/Secret are incorrect.\n"
                 "Solution: Check NetworkPolicy. Check pod logs. Verify K8s secret values.")
 
-    print("정보: 영문 샘플 파일 5개 생성 완료.")
+    # 메트릭 가이드 문서들은 이미 생성되어 있으므로 여기서는 생성하지 않음
+    # (운영 환경에서는 이 함수를 주석 처리하고 직접 파일을 관리)
+
+    print("정보: 영문 샘플 파일 생성 완료.")
 
 def add_new_documents():
     """Vector DB 지식 추가/업데이트."""
@@ -69,6 +73,18 @@ def add_new_documents():
     db_service_type = "db_server" 
     if db_docs_to_add:
         update_separate_vector_store(db_docs_to_add, db_service_type)
+
+    # 메트릭 문서 추가 (node-exporter job에 해당하는 서비스 타입)
+    metrics_docs_to_add = [
+        "docs/metrics/metric_guide_cpu_usage.txt",
+        "docs/metrics/metric_guide_memory_usage.txt",
+        "docs/metrics/metric_guide_disk_io.txt",
+        "docs/metrics/metric_guide_network.txt",
+        "docs/metrics/metric_guide_system_errors.txt"
+    ]
+    metrics_service_type = "node_exporter"  # node-exporter job의 서비스 타입 (postgres_manager.py의 샘플 데이터 참고)
+    if metrics_docs_to_add:
+        update_separate_vector_store(metrics_docs_to_add, metrics_service_type)
 
     print("\n===== Vector DB 업데이트 완료 =====")
 
