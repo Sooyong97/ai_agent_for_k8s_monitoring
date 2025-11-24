@@ -1,3 +1,10 @@
+import sys
+from pathlib import Path
+
+# 프로젝트 루트를 Python 경로에 추가
+project_root = Path(__file__).parent.parent
+sys.path.insert(0, str(project_root))
+
 from db_agent.vector_store_manager import update_separate_vector_store
 import os # 샘플 파일 생성용.
 
@@ -85,6 +92,22 @@ def add_new_documents():
     metrics_service_type = "node_exporter"  # node-exporter job의 서비스 타입 (postgres_manager.py의 샘플 데이터 참고)
     if metrics_docs_to_add:
         update_separate_vector_store(metrics_docs_to_add, metrics_service_type)
+
+    # Loki error 로그 문서 추가 (각 서비스 타입에 공통으로 추가)
+    error_log_docs = [
+        "docs/logs/loki_error_guide.txt",
+        "docs/logs/loki_error_connection_timeout.txt",
+        "docs/logs/loki_error_out_of_memory.txt",
+        "docs/logs/loki_error_database_connection.txt",
+        "docs/logs/loki_error_crashloopbackoff.txt"
+    ]
+    
+    # 각 서비스 타입의 Vector DB에 error 로그 문서 추가
+    service_types_with_logs = ["api_server", "web_server", "db_server"]
+    for service_type in service_types_with_logs:
+        if error_log_docs:
+            print(f"\n--- {service_type}에 error 로그 문서 추가 ---")
+            update_separate_vector_store(error_log_docs, service_type)
 
     print("\n===== Vector DB 업데이트 완료 =====")
 

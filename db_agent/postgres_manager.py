@@ -53,7 +53,13 @@ def insert_sample_data():
         ('postgres-db', 'db_server', 'PostgreSQL DB (Job/Pod label)'),
         ('node-exporter', 'node_exporter', 'Prometheus node exporter (Job)'),
         ('monitoring', 'node_exporter', 'Monitoring namespace (Prometheus metrics)'),
-        ('kube-system', 'kube_system', 'K8s system namespace (Namespace)')
+        ('kube-system', 'kube_system', 'K8s system namespace (Namespace)'),
+        # 메트릭 카테고리 매핑 추가
+        ('CPU', 'cpu', 'CPU 메트릭 카테고리'),
+        ('Memory', 'memory', 'Memory 메트릭 카테고리'),
+        ('Disk I/O', 'disk_io', 'Disk I/O 메트릭 카테고리'),
+        ('Network', 'network', 'Network 메트릭 카테고리'),
+        ('System Errors', 'system_errors', 'System Errors 메트릭 카테고리')
     ]
     
     # (수정) 'service_identifier' 컬럼에 삽입.

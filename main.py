@@ -4,6 +4,7 @@ import sys
 import os
 import traceback
 import httpx
+import json
 from dotenv import load_dotenv
 from typing import List, Optional, Any, Dict
 
@@ -14,6 +15,7 @@ from pydantic import BaseModel, Field
 # --- LangGraph 및 LLM 체인 ---
 from agent_graph import app as agent_rag_app 
 from chat_llm import stateful_chain
+from chat_manual import manual_rag_chain
 
 app = FastAPI(
     title="K8s 모니터링 분석 에이전트 API",
@@ -70,16 +72,46 @@ class ReportStatus(BaseModel):
 @app.post("/analyze",
           response_model=ReportStatus,
           summary="[최초 분석] 로그/메트릭 분석 및 백엔드 리포트")
-async def analyze_payload(payload: AnalysisPayload, request: Request):
+async def analyze_payload(request: Request):
     """
     K8s 로그/메트릭 페이로드를 받아, RAG 에이전트로 분석 후,
     그 결과를 Spring Boot 백엔드로 전송(POST)합니다.
+    
+    입력 형식:
+    1. 표준 형식: {"logs": [...], "metrics": [...]}
+    2. 단일 메트릭: {"metric": {...}, "metric_name": "...", ...}
+    3. 단일 로그: {"timestamp": "...", "message": "...", ...}
     """
     final_state = {}
     payload_to_spring = {}
     
     try:
-        payload_str = payload.model_dump_json()
+        # Request body를 직접 읽어서 파싱
+        raw_body = await request.body()
+        raw_json = json.loads(raw_body)
+        print(f"[DEBUG] 원본 요청 body: {json.dumps(raw_json, indent=2, ensure_ascii=False)[:500]}...")
+        
+        # 정규화된 payload 생성
+        normalized_payload = {"logs": [], "metrics": []}
+        
+        # 단일 메트릭 객체인지 확인
+        if raw_json.get("metric") or raw_json.get("metric_name"):
+            print("[DEBUG] 단일 메트릭 객체 감지 - 배열로 변환")
+            normalized_payload["metrics"] = [raw_json]
+        # 단일 로그 객체인지 확인
+        elif raw_json.get("timestamp") or raw_json.get("message"):
+            print("[DEBUG] 단일 로그 객체 감지 - 배열로 변환")
+            normalized_payload["logs"] = [raw_json]
+        # 표준 형식 (logs/metrics 배열)
+        elif raw_json.get("logs") or raw_json.get("metrics"):
+            normalized_payload["logs"] = raw_json.get("logs", [])
+            normalized_payload["metrics"] = raw_json.get("metrics", [])
+        else:
+            raise ValueError("유효하지 않은 페이로드 형식입니다. logs 또는 metrics가 필요합니다.")
+        
+        payload_str = json.dumps(normalized_payload, ensure_ascii=False)
+        print(f"[DEBUG] 정규화된 payload: {payload_str[:500]}...")
+        
         # LangGraph RAG 앱 실행
         final_state = await agent_rag_app.ainvoke({"data_payload": payload_str})
         
@@ -161,6 +193,30 @@ async def stateful_chat(request: ChatRequest):
         print(f"[Agent Error] /chat 실패: {e}")
         traceback.print_exc()
         raise HTTPException(status_code=500, detail=f"LLM 체인 실행 중 오류: {e}")
+
+# --- API 엔드포인트 3: /chatm (메뉴얼 전용 RAG 채팅) ---
+
+@app.post("/chatm",
+          response_model=ChatResponse,
+          summary="메뉴얼 전용 RAG 기반 채팅")
+async def manual_chat(request: ChatRequest):
+    """
+    메뉴얼 전용 RAG 기반 채팅 엔드포인트.
+    사용자 질문에 대해 메뉴얼 Vector DB에서 관련 문서를 검색하여 답변합니다.
+    """
+    try:
+        # 메뉴얼 RAG 체인 사용
+        answer = await manual_rag_chain({
+            "question": request.user_message,
+            "history": request.history
+        })
+        
+        return ChatResponse(ai_answer=answer)
+        
+    except Exception as e:
+        print(f"[Agent Error] /chatm 실패: {e}")
+        traceback.print_exc()
+        raise HTTPException(status_code=500, detail=f"메뉴얼 RAG 체인 실행 중 오류: {e}")
 
 #루트 경로
 @app.get("/")
