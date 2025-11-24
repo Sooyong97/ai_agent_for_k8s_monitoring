@@ -2,10 +2,16 @@
 PDF 파일을 읽어서 메트릭 항목별로 분류하여 KB에 저장하는 스크립트
 """
 import os
+import sys
 import json
 import asyncio
 from pathlib import Path
 from typing import Dict, List
+
+# 프로젝트 루트를 Python 경로에 추가
+project_root = Path(__file__).parent.parent
+sys.path.insert(0, str(project_root))
+
 from dotenv import load_dotenv
 
 from langchain_openai import ChatOpenAI
@@ -159,16 +165,31 @@ async def classify_and_extract_content(pdf_text: str, pdf_filename: str) -> Dict
             "System Errors": []
         }
 
+def category_to_db_name(category: str) -> str:
+    """
+    카테고리 이름을 Vector DB 이름으로 변환
+    """
+    category_map = {
+        "CPU": "cpu",
+        "Memory": "memory",
+        "Disk I/O": "disk_io",
+        "Network": "network",
+        "System Errors": "system_errors"
+    }
+    return category_map.get(category, category.lower().replace(" ", "_").replace("/", "_"))
+
 def save_to_vector_store(category: str, contents: List[str], pdf_filename: str, service_type: str):
     """
-    추출된 내용을 Vector DB에 저장
+    추출된 내용을 카테고리별 Vector DB에 저장
     """
     if not contents:
         print(f"  {category}: 저장할 내용 없음")
         return
     
-    db_directory = f"vector_stores/chroma_db_{service_type}"
-    print(f"  {category}: {len(contents)}개 내용을 Vector DB에 저장 중...")
+    # 카테고리별로 별도의 Vector DB 생성
+    db_name = category_to_db_name(category)
+    db_directory = f"vector_stores/chroma_db_{db_name}"
+    print(f"  {category}: {len(contents)}개 내용을 Vector DB({db_name})에 저장 중...")
     
     try:
         embedding_model = initialize_embedding_model()

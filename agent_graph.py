@@ -49,6 +49,19 @@ METRIC_CATEGORY_MAP = {
     "tcp_retransmits": "System Errors"
 }
 
+def category_to_db_name(category: str) -> str:
+    """
+    카테고리 이름을 Vector DB 이름으로 변환
+    """
+    category_map = {
+        "CPU": "cpu",
+        "Memory": "memory",
+        "Disk I/O": "disk_io",
+        "Network": "network",
+        "System Errors": "system_errors"
+    }
+    return category_map.get(category, category.lower().replace(" ", "_").replace("/", "_"))
+
 # --- 4. LangGraph 상태 정의 ---
 class GraphState(TypedDict):
     data_payload: str
@@ -118,10 +131,18 @@ async def determine_service_type(state: GraphState) -> GraphState:
     else:
         result = {
             "service_type": service_type,
-            "db_directory": f"vector_stores/chroma_db_{service_type}"
         }
+        
+        # 메트릭 카테고리가 있으면 카테고리별 Vector DB 사용
         if metric_category:
+            db_name = category_to_db_name(metric_category)
+            result["db_directory"] = f"vector_stores/chroma_db_{db_name}"
             result["metric_category"] = metric_category
+            print(f"-> 메트릭 카테고리: {metric_category}, Vector DB: chroma_db_{db_name}")
+        else:
+            # 일반 서비스 타입 Vector DB 사용
+            result["db_directory"] = f"vector_stores/chroma_db_{service_type}"
+        
         return result
 
 async def generate_search_query(state: GraphState) -> GraphState:
@@ -148,32 +169,19 @@ async def retrieve_documents(state: GraphState) -> GraphState:
     """N.3 Vector DB(Chroma)에서 문서를 비동기로 검색(MMR)합니다."""
     db_directory = state['db_directory']
     if not os.path.exists(db_directory):
+        print(f"-> 경고: Vector DB 경로 없음: {db_directory}")
         return {"documents": []}
 
     db = Chroma(persist_directory=db_directory, embedding_function=embedding_model)
     
-    # 메트릭 카테고리가 있으면 필터링 적용
-    metric_category = state.get('metric_category')
-    if metric_category:
-        # ChromaDB에서 메타데이터 필터 사용
-        # LangChain ChromaDB retriever는 filter 파라미터 사용
-        retriever = db.as_retriever(
-            search_type="mmr",
-            search_kwargs={
-                "k": RAG_SEARCH_DOC_COUNT,
-                "fetch_k": RAG_FETCH_K,
-                "filter": {"category": metric_category}  # category 메타데이터로 필터링
-            }
-        )
-        print(f"-> 메트릭 카테고리 필터 적용: {metric_category}")
-    else:
-        retriever = db.as_retriever(
-            search_type="mmr",
-            search_kwargs={"k": RAG_SEARCH_DOC_COUNT, "fetch_k": RAG_FETCH_K}
-        )
+    # 카테고리별 Vector DB를 사용하므로 필터링 불필요
+    retriever = db.as_retriever(
+        search_type="mmr",
+        search_kwargs={"k": RAG_SEARCH_DOC_COUNT, "fetch_k": RAG_FETCH_K}
+    )
     
     documents = await retriever.ainvoke(state['search_query'])
-    print(f"-> 검색된 문서 수: {len(documents)}개")
+    print(f"-> 검색된 문서 수: {len(documents)}개 (Vector DB: {db_directory})")
     return {"documents": documents}
 
 async def generate_rag_answer(state: GraphState) -> GraphState:
