@@ -127,17 +127,21 @@ async def analyze_payload(request: Request):
             "analysis_type": analysis_type,
             "service_type": final_state.get("service_type", "unknown"),
             "final_answer": final_state["final_answer"],
-            "error_message": None
+            "error_message": None,
+            "original_data": raw_json  # 백엔드에서 받은 원본 데이터 그대로 포함
         }
 
     except Exception as e:
         print(f"[Agent Error] /analyze 실패: {e}")
         traceback.print_exc()
+        # 에러 발생 시에도 원본 데이터는 포함 (가능한 경우)
+        original_data = raw_json if 'raw_json' in locals() else {}
         payload_to_spring = {
             "status": "error", "analysis_type": "NONE",
             "service_type": final_state.get("service_type", "unknown"),
             "final_answer": "AI 에이전트 (RAG) 실행 중 치명적인 오류가 발생했습니다.",
-            "error_message": str(e)
+            "error_message": str(e),
+            "original_data": original_data  # 백엔드에서 받은 원본 데이터 그대로 포함
         }
 
     # Spring 백엔드로 /report 전송

@@ -31,11 +31,14 @@
 ## 2. 주요 기능
 
 - **라우터 기반 RAG**: PostgreSQL을 라우터로 사용, 서비스 유형별 전문가(Vector DB)에게 작업 분배
-- **다중 Vector DB**: 서비스 유형별 ChromaDB 사용으로 검색 정확도 향상
+- **다중 Vector DB**: 서비스 유형별 및 메트릭 카테고리별 ChromaDB 사용으로 검색 정확도 향상
+- **메트릭 카테고리별 분리**: CPU, Memory, Disk I/O, Network, System Errors별 독립 Vector DB
 - **2단계 LLM 분석**: 검색어 생성 → 답변 생성
 - **유연한 폴백 로직**: RDBMS 또는 Vector DB 실패 시 일반 지식 기반 대응
 - **비동기 API**: FastAPI + LangGraph async/await 처리
 - **중복 방지 Upsert**: hashlib 기반 문서 중복 저장 방지
+- **메뉴얼 전용 채팅**: `/chatm` 엔드포인트로 메뉴얼 기반 RAG 채팅 지원
+- **PDF 자동 분류**: PDF 문서를 메트릭 항목별로 자동 분류하여 KB에 저장
 
 ---
 
@@ -82,19 +85,32 @@ DB_PORT="5432"
 
 ### 5.1. RDBMS 설정 (최초 1회)
 ```bash
-python run_db_setup.py
+cd /home/opc/RAG_agent
+source .venv/bin/activate
+python setting/run_db_setup.py
 ```
 
 ### 5.2. Vector DB 지식 업데이트
 ```bash
-python run_kb_update.py
+python setting/run_kb_update.py
 ```
 
-### 5.3. FastAPI 서버 실행
+### 5.3. PDF 메트릭 문서 처리 (선택)
+```bash
+python setting/process_pdf_metrics.py
+```
+
+### 5.4. 메뉴얼 KB 업데이트 (선택)
+```bash
+# docs/manual 폴더에 메뉴얼 문서 추가 후
+python setting/update_manual_kb.py
+```
+
+### 5.5. FastAPI 서버 실행
 ```bash
 uvicorn main:app --reload --host 0.0.0.0 --port 8000
 ```
- - 브라우저에서 http://127.0.0.1:8000/docs￼ 접속 → API 문서 확인
+ - 브라우저에서 http://127.0.0.1:8000/docs 접속 → API 문서 확인
 
 ---
 
@@ -177,9 +193,78 @@ curl -X POST "http://127.0.0.1:8000/analyze" \
 }'
 ```
 
-### 6.3. 예상 답변
+### 6.3. 메뉴얼 채팅 API
+```json
+curl -X POST "http://127.0.0.1:8000/chatm" \
+-H "Content-Type: application/json" \
+-d '{
+  "initial_context": "메뉴얼 채팅",
+  "history": [],
+  "user_message": "시스템 설치 방법을 알려주세요"
+}'
+```
+
+### 6.4. 예상 답변
 ```json
 {
   "analysis_result": "주어진 문제 데이터와 지식 기반을 분석한 결과, 다음과 같은 원인과 해결 방안을 도출할 수 있습니다...\n\n### 문제 원인\n로그에서 확인된 \"404 Not Found...\""
 }
+```
+
+---
+
+## 7. 트러블슈팅
+
+프로젝트 개발 중 발생한 주요 문제와 해결 방법은 [트러블슈팅 가이드](docs/TROUBLESHOOTING.md)를 참고하세요.
+
+주요 내용:
+- 메트릭 입력 형식 변경
+- Vector DB 구조 변경 (카테고리별 분리)
+- 서비스 타입 결정 로직 변경
+- 단일 메트릭 객체 처리
+- 메뉴얼 전용 RAG 채팅 기능
+- PDF 문서 항목별 분류
+- Loki Error 로그 KB 추가
+
+---
+
+## 8. 프로젝트 구조
+
+```
+RAG_agent/
+├── main.py                    # FastAPI 메인 애플리케이션
+├── agent_graph.py             # LangGraph RAG 파이프라인
+├── chat_llm.py                # 일반 채팅 체인
+├── chat_manual.py             # 메뉴얼 전용 RAG 채팅 체인
+├── db_agent/
+│   ├── postgres_manager.py    # PostgreSQL 관리
+│   └── vector_store_manager.py # Vector DB 관리
+├── util/
+│   ├── document_parser.py     # 문서 파싱 (PDF, DOCX, TXT)
+│   ├── text_chunker.py        # 텍스트 청킹
+│   └── embedding_client.py    # 임베딩 모델 초기화
+├── setting/
+│   ├── run_db_setup.py        # DB 초기 설정
+│   ├── run_db_drop_table.py   # DB 테이블 삭제
+│   ├── run_kb_update.py       # KB 문서 업데이트
+│   ├── process_pdf_metrics.py # PDF 메트릭 문서 처리
+│   └── update_manual_kb.py    # 메뉴얼 KB 업데이트
+├── docs/
+│   ├── api/                   # API 서버 가이드
+│   ├── web/                   # Web 서버 가이드
+│   ├── db/                    # DB 서버 가이드
+│   ├── metrics/               # 메트릭 가이드
+│   ├── logs/                  # 로그 가이드
+│   ├── manual/                # 메뉴얼 문서
+│   └── TROUBLESHOOTING.md     # 트러블슈팅 가이드
+└── vector_stores/
+    ├── chroma_db_api_server/
+    ├── chroma_db_web_server/
+    ├── chroma_db_db_server/
+    ├── chroma_db_cpu/
+    ├── chroma_db_memory/
+    ├── chroma_db_disk_io/
+    ├── chroma_db_network/
+    ├── chroma_db_system_errors/
+    └── chroma_db_manual/
 ```
